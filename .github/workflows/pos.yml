@@ -192,8 +192,8 @@ jobs:
         with:
           version: ${{ env.QT_VERSION }}
           arch: linux_gcc_64
-          # Qt Serial Port for receipt printers, and Qt Image Formats for WebP images.
-          modules: qtserialport qtimageformats
+          # Qt Serial Port for receipt printers, Qt Image Formats for WebP, and Qt Multimedia for camera scanning/photos.
+          modules: qtserialport qtimageformats qtmultimedia
           cache: true
 
       - name: The libraries Qt and the keychain need
@@ -322,8 +322,8 @@ jobs:
         with:
           version: ${{ env.QT_VERSION }}
           arch: win64_msvc2022_64
-          # Qt Serial Port for receipt printers, and Qt Image Formats for WebP images.
-          modules: qtserialport qtimageformats
+          # Qt Serial Port for receipt printers, Qt Image Formats for WebP, and Qt Multimedia for camera scanning/photos.
+          modules: qtserialport qtimageformats qtmultimedia
           cache: true
 
       - name: Ninja
@@ -483,7 +483,7 @@ jobs:
         run: |
           set -euo pipefail
           pip install -q aqtinstall
-          aqt install-qt linux android "$QT_VERSION" android_arm64_v8a --autodesktop -m qtimageformats -O "$RUNNER_TEMP/Qt" > "$RUNNER_TEMP/aqt.log" 2>&1 \
+          aqt install-qt linux android "$QT_VERSION" android_arm64_v8a --autodesktop -m qtimageformats qtmultimedia -O "$RUNNER_TEMP/Qt" > "$RUNNER_TEMP/aqt.log" 2>&1 \
             || { tail -20 "$RUNNER_TEMP/aqt.log"; exit 1; }
           echo "QT_ROOT_DIR=$RUNNER_TEMP/Qt/$QT_VERSION/android_arm64_v8a" >> "$GITHUB_ENV"
 
@@ -633,8 +633,8 @@ jobs:
           host: mac
           target: desktop
           arch: clang_64
-          # Qt Serial Port for receipt printers, and Qt Image Formats for WebP images.
-          modules: qtserialport qtimageformats
+          # Qt Serial Port for receipt printers, Qt Image Formats for WebP, and Qt Multimedia for camera scanning/photos.
+          modules: qtserialport qtimageformats qtmultimedia
           cache: true
 
       - name: Build the app alone, for Apple Silicon and Intel
