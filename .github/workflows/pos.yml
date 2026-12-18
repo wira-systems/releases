@@ -101,16 +101,15 @@ jobs:
           [[ "$pick" == *-* ]] && echo "beta=true" >> "$GITHUB_OUTPUT" || echo "beta=false" >> "$GITHUB_OUTPUT"
 
   draft:
-    name: Its draft here, which only the organization sees
+    name: The brand's release ready
     needs: find
     if: needs.find.outputs.tag != '' && needs.find.outputs.try != 'true'
     runs-on: ubuntu-24.04
     steps:
-      - name: Its draft, with what each file is and how to install it
+      - name: Ensure the release exists on the brand
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.POS_TOKEN }}
           TAG: ${{ needs.find.outputs.tag }}
-          RELEASE: ${{ needs.find.outputs.release }}
           VERSION: ${{ needs.find.outputs.version }}
           BETA: ${{ needs.find.outputs.beta }}
           ONLY: ${{ needs.find.outputs.only }}
@@ -120,7 +119,10 @@ jobs:
           PACKAGE: ${{ needs.find.outputs.package }}
         run: |
           set -euo pipefail
-          # Each file's row, only for the files built.
+          if gh release view "$TAG" -R "$TARGET" > /dev/null 2>&1; then
+            echo "Release $TAG already exists on $TARGET."
+            exit 0
+          fi
           builds() { [ "$ONLY" = "all" ] || [ "$ONLY" = "$1" ]; }
           {
             if [ "$BETA" = "true" ]; then
@@ -139,11 +141,9 @@ jobs:
             echo
             echo "Questions: $PRODUCT's About page, under Help, has how to reach us."
           } > notes.md
-          # A draft of its own each time, which only the organization sees; the notes go with the
-          # files to pos's release.
-          gh release delete "$RELEASE" -R "$GITHUB_REPOSITORY" --yes 2>/dev/null || true
-          gh release create "$RELEASE" -R "$GITHUB_REPOSITORY" --target main --draft \
-            --title "$PRODUCT $VERSION, in transit" --notes-file notes.md
+          flags=(--verify-tag --title "$PRODUCT $VERSION" --notes-file notes.md)
+          [ "$BETA" = "true" ] && flags+=(--prerelease)
+          gh release create "$TAG" -R "$TARGET" "${flags[@]}"
 
   # Each build attaches its file to the draft: the .deb, the .exe and the .dmg, for a beta and a
   # release alike (pos's A-086); the .apk only when asked for by name. Each builds the program
@@ -277,11 +277,12 @@ jobs:
           path: dist/*.deb
           retention-days: 1
 
-      - name: Attached to the draft
+      - name: Handed to the brand's release
         if: needs.find.outputs.try != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE" dist/${PACKAGE}_${VERSION}_amd64.deb -R "$GITHUB_REPOSITORY" --clobber
+          GH_TOKEN: ${{ secrets.POS_TOKEN }}
+          TAG: ${{ needs.find.outputs.tag }}
+        run: gh release upload "$TAG" dist/${PACKAGE}_${VERSION}_amd64.deb -R "$TARGET" --clobber
 
   exe:
     name: The .exe, for Windows
@@ -430,12 +431,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content msix.log | Select-Object -Last 30; exit 1 }
           Get-ChildItem dist\*.msix | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
 
-      - name: Attached to the draft
+      - name: Handed to the brand's release
         if: needs.find.outputs.try != 'true'
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE" dist/${SLUG}-${VERSION}-setup.exe $(ls dist/*.msix 2>/dev/null) -R "$GITHUB_REPOSITORY" --clobber
+          GH_TOKEN: ${{ secrets.POS_TOKEN }}
+          TAG: ${{ needs.find.outputs.tag }}
+        run: gh release upload "$TAG" dist/${SLUG}-${VERSION}-setup.exe $(ls dist/*.msix 2>/dev/null) -R "$TARGET" --clobber
 
   # The Android .apk, built for ARM64 and signed with Wira Systems' release key.
   apk:
@@ -584,11 +586,12 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
 
-      - name: Attached to the draft
+      - name: Handed to the brand's release
         if: needs.find.outputs.try != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE" "dist/wira-pos-${VERSION}.apk" -R "$GITHUB_REPOSITORY" --clobber
+          GH_TOKEN: ${{ secrets.POS_TOKEN }}
+          TAG: ${{ needs.find.outputs.tag }}
+        run: gh release upload "$TAG" "dist/wira-pos-${VERSION}.apk" -R "$TARGET" --clobber
 
   dmg:
     name: The .dmg, for macOS
@@ -747,68 +750,9 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
 
-      - name: Attached to the draft
+      - name: Handed to the brand's release
         if: needs.find.outputs.try != 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE" "dist/${SLUG}-${VERSION}.dmg" -R "$GITHUB_REPOSITORY" --clobber
-
-  handover:
-    name: Handed to the brand's release
-    needs: [find, draft, deb, exe, apk, dmg]
-    # Once every file asked for is in the draft.
-    if: >-
-      always() && needs.find.outputs.tag != '' && needs.find.outputs.try != 'true' &&
-      (needs.deb.result == 'success' || (needs.deb.result == 'skipped' && !contains(fromJSON('["all", "deb"]'), needs.find.outputs.only))) &&
-      (needs.exe.result == 'success' || (needs.exe.result == 'skipped' && !contains(fromJSON('["all", "exe"]'), needs.find.outputs.only))) &&
-      (needs.apk.result == 'success' || (needs.apk.result == 'skipped' && !contains(fromJSON('["all", "apk"]'), needs.find.outputs.only))) &&
-      (needs.dmg.result == 'success' || (needs.dmg.result == 'skipped' && !contains(fromJSON('["all", "dmg"]'), needs.find.outputs.only)))
-    runs-on: ubuntu-24.04
-    env:
-      TAG: ${{ needs.find.outputs.tag }}
-      RELEASE: ${{ needs.find.outputs.release }}
-      VERSION: ${{ needs.find.outputs.version }}
-      BETA: ${{ needs.find.outputs.beta }}
-      BRAND: ${{ needs.find.outputs.brand }}
-      PRODUCT: ${{ needs.find.outputs.product }}
-      SLUG: ${{ needs.find.outputs.slug }}
-      PACKAGE: ${{ needs.find.outputs.package }}
-      FOLDER: ${{ needs.find.outputs.folder }}
-      ICON: ${{ needs.find.outputs.icon }}
-    steps:
-      - name: The files, and their notes, from the draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release download "$RELEASE" -R "$GITHUB_REPOSITORY" -D files
-          gh release view "$RELEASE" -R "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
-          ls files
-
-      - name: On the brand's release for the tag
-        env:
           GH_TOKEN: ${{ secrets.POS_TOKEN }}
-        run: |
-          set -euo pipefail
-          # Wira POS's files go to pos's own release for the tag, made by its release script with
-          # its changelog; the files join it, each replacing one there already (A-255).
-          export GH_TOKEN
-          if gh release view "$TAG" -R "$TARGET" > /dev/null 2>&1; then
-            gh release upload "$TAG" files/* -R "$TARGET" --clobber
-          else
-            flags=(--verify-tag --title "Wira POS $VERSION" --notes-file notes.md)
-            [ "$BETA" = "true" ] && flags+=(--prerelease)
-            gh release create "$TAG" files/* -R "$TARGET" "${flags[@]}"
-          fi
-          echo "On $TARGET's release $TAG."
-
-  cleanup:
-    name: The draft deleted
-    needs: [find, handover]
-    if: always() && needs.find.outputs.release != ''
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Nothing of pos's left here
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release delete "${{ needs.find.outputs.release }}" -R "$GITHUB_REPOSITORY" --yes || true
+          TAG: ${{ needs.find.outputs.tag }}
+        run: gh release upload "$TAG" "dist/${SLUG}-${VERSION}.dmg" -R "$TARGET" --clobber
