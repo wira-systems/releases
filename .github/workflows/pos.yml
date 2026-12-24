@@ -21,7 +21,7 @@ on:
         description: "Or a branch of pos, only to try its builds: nothing is uploaded nor published"
         required: false
       only:
-        description: "The one build to run: deb, exe, apk or dmg; empty for every one. With a tag, that file alone is built and put on pos's release in place of the one there"
+        description: "The one build to run: deb, exe, apk, dmg or wasm; empty for every one. With a tag, that file alone is built and put on pos's release in place of the one there"
         required: false
 
 permissions:
@@ -756,3 +756,83 @@ jobs:
           GH_TOKEN: ${{ secrets.POS_TOKEN }}
           TAG: ${{ needs.find.outputs.tag }}
         run: gh release upload "$TAG" "dist/${SLUG}-${VERSION}.dmg" -R "$TARGET" --clobber
+
+  wasm:
+    name: The WebAssembly bundle, for browsers
+    needs: [find, draft]
+    if: >-
+      always() && needs.find.outputs.tag != '' &&
+      (needs.draft.result == 'success' || needs.find.outputs.try == 'true') &&
+      contains(fromJSON('["all", "wasm"]'), needs.find.outputs.only)
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ needs.find.outputs.tag }}
+      VERSION: ${{ needs.find.outputs.version }}
+      BRAND: ${{ needs.find.outputs.brand }}
+      PACKAGE: ${{ needs.find.outputs.package }}
+    steps:
+      - name: pos, at the tag
+        env:
+          DEPLOY_KEY: ${{ secrets.POS_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/pos-key"
+          printf '%s\n' "$DEPLOY_KEY" > "$key"
+          chmod 600 "$key"
+          ssh-keyscan -t ed25519 github.com > "$RUNNER_TEMP/known_hosts" 2>/dev/null
+          GIT_SSH_COMMAND="ssh -i '$key' -o IdentitiesOnly=yes -o UserKnownHostsFile='$RUNNER_TEMP/known_hosts'" \
+            git -c advice.detachedHead=false clone -q --depth 1 --branch "$TAG" "$POS" pos
+          rm "$key"
+
+      - name: Emscripten 3.1.56
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "3.1.56"
+          actions-cache-folder: emsdk-cache
+
+      - name: Qt ${{ env.QT_VERSION }} (WebAssembly)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: wasm_singlethread
+          modules: qtmultimedia
+          cache: true
+
+      - name: Ninja
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build > /dev/null
+
+      - name: Build the WebAssembly bundle
+        run: |
+          set -euo pipefail
+          cd pos
+          "$QT_ROOT_DIR/bin/qt-cmake" -S . -B build/wasm -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWIRA_VERSION_NAME="$VERSION" \
+            -DWIRA_BRAND="$BRAND" > ../configure.log 2>&1 || { tail -n 30 ../configure.log; exit 1; }
+          cmake --build build/wasm --target wira > ../build.log 2>&1 || { grep -E ": (fatal )?error:" ../build.log | head -30; exit 1; }
+          test -f build/wasm/wira.js
+          test -f build/wasm/wira.wasm
+          test -f build/wasm/qtloader.js
+          echo "Built wira WebAssembly $VERSION."
+
+      - name: Package WebAssembly bundle
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          tar -czf "dist/${PACKAGE}_${VERSION}_wasm.tar.gz" -C pos/build/wasm wira.js wira.wasm qtloader.js
+          ls -lh dist
+
+      - name: Kept a day, on a try
+        if: needs.find.outputs.try == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm
+          path: dist/*_wasm.tar.gz
+          retention-days: 1
+
+      - name: Handed to the brand's release
+        if: needs.find.outputs.try != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.POS_TOKEN }}
+          TAG: ${{ needs.find.outputs.tag }}
+        run: gh release upload "$TAG" "dist/${PACKAGE}_${VERSION}_wasm.tar.gz" -R "$TARGET" --clobber
