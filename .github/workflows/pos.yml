@@ -807,6 +807,7 @@ jobs:
         run: |
           set -euo pipefail
           cd pos
+          chmod -R +x "$QT_ROOT_DIR/bin" "$QT_HOST_PATH/bin" "$QT_HOST_PATH/libexec" || true
           "$QT_ROOT_DIR/bin/qt-cmake" -S . -B build/wasm -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DWIRA_VERSION_NAME="$VERSION" \
