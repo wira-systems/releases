@@ -793,6 +793,8 @@ jobs:
       - name: Qt ${{ env.QT_VERSION }} (WebAssembly)
         uses: jurplel/install-qt-action@v4
         with:
+          host: all_os
+          target: wasm
           version: ${{ env.QT_VERSION }}
           arch: wasm_singlethread
           modules: qtmultimedia
